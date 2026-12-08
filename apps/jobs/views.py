@@ -1,7 +1,7 @@
 from datetime import date
 
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Case, Exists, OuterRef, Prefetch, Q, Value, When
 from django.db.models.functions import Lower
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
@@ -12,23 +12,47 @@ from rest_framework import generics, serializers
 
 from apps.companies.models import Company
 from apps.jobs.models import Job
-from apps.sources.models import Source
+from apps.sources.models import Person, Source
+
+AUDIENCE_OPTIONS = (("me", "Za tebe"),)
+AVAILABILITY_OPTIONS = (("active", "Aktuelni"), ("closed", "Istekli"))
+JOB_TABS = (
+    ("active", "Aktuelni oglasi"),
+    ("applied", "Aplicirano"),
+    ("expired", "Istekli"),
+)
+
+
+def person_match(people):
+    return Exists(people.filter(relevant_jobs=OuterRef("pk")))
 
 
 def filtered_jobs(params):
-    jobs = Job.objects.select_related("source__company")
+    people = Person.objects.filter(enabled=True)
+    jobs = Job.objects.select_related("source__company").prefetch_related(
+        Prefetch("relevant_people", queryset=people)
+    )
     term = params.get("q", "").strip()
     if term:
         jobs = jobs.filter(title__icontains=term) | jobs.filter(
             source__company__name__icontains=term
         )
-    audience = params.get("audience")
-    if audience == "me":
-        jobs = jobs.filter(relevant=True)
-    elif audience == "both":
-        jobs = jobs.filter(relevant=True, relevant_ivana=True)
-    elif audience == "ivana":
-        jobs = jobs.filter(relevant_ivana=True)
+    audiences = set(params.getlist("audience"))
+    audience_query = Q(relevant=True) if "me" in audiences else Q()
+    people_slugs = {
+        value.removeprefix("person-")
+        for value in audiences
+        if value.startswith("person-")
+    }
+    if "ivana" in audiences:
+        people_slugs.add("ivana")
+    if people_slugs:
+        audience_query |= Q(person_match(people.filter(slug__in=people_slugs)))
+    if "both" in audiences:
+        audience_query |= Q(relevant=True) & Q(
+            person_match(people.filter(slug="ivana"))
+        )
+    jobs = jobs.filter(audience_query)
     try:
         day = date.fromisoformat(params.get("date", ""))
     except ValueError:
@@ -38,7 +62,23 @@ def filtered_jobs(params):
     return jobs
 
 
+DEFAULT_JOB_SORT = "relevant"
 JOB_SORTS = {
+    "relevant": (
+        "Relevantni prvo",
+        (
+            Case(
+                When(
+                    Q(relevant=True)
+                    | Q(person_match(Person.objects.filter(enabled=True))),
+                    then=Value(0),
+                ),
+                default=Value(1),
+            ),
+            "-first_seen",
+            "-pk",
+        ),
+    ),
     "newest": ("Najnovije pronađeni", ("-first_seen", "-pk")),
     "oldest": ("Najranije pronađeni", ("first_seen", "pk")),
     "title": ("Naslov (A–Z)", (Lower("title"), "pk")),
@@ -53,31 +93,39 @@ def dashboard(request):
     filters = request.GET
     today = timezone.localdate()
     jobs = filtered_jobs(filters)
-    availability = filters.get("availability")
-    if availability == "active":
-        jobs = jobs.filter(is_active=True)
-    elif availability == "closed":
-        jobs = jobs.filter(is_active=False)
-    elif availability != "all":
-        jobs = jobs.filter(Q(is_active=True) | Q(tracking=Job.Tracking.APPLIED))
+    job_tab = filters.get("tab")
+    if job_tab not in dict(JOB_TABS):
+        job_tab = "active"
 
-    status = filters.get("tracking")
-    if status in Job.Tracking.values:
-        jobs = jobs.filter(tracking=status)
+    selected_availability = (
+        set(filters.getlist("availability")) & dict(AVAILABILITY_OPTIONS).keys()
+    )
+    if job_tab == "applied":
+        jobs = jobs.filter(tracking=Job.Tracking.APPLIED)
+        if len(selected_availability) == 1:
+            jobs = jobs.filter(is_active="active" in selected_availability)
+    else:
+        jobs = jobs.filter(is_active=job_tab == "active").exclude(
+            tracking=Job.Tracking.APPLIED
+        )
+        if filters.get("show_hidden") != "1":
+            jobs = jobs.exclude(tracking=Job.Tracking.DISMISSED)
+
     if filters.get("new") == "1":
         jobs = jobs.filter(first_seen__date=today)
     if filters.get("location", "").strip():
         jobs = jobs.filter(location__icontains=filters["location"].strip())
-    if (
-        (company := filters.get("company", "")).isascii()
-        and company.isdecimal()
-        and len(company) <= 18
-    ):
-        jobs = jobs.filter(source__company_id=int(company))
+    selected_companies = {
+        int(company)
+        for company in filters.getlist("company")
+        if company.isascii() and company.isdecimal() and len(company) <= 18
+    }
+    if selected_companies:
+        jobs = jobs.filter(source__company_id__in=selected_companies)
 
-    sort = filters.get("sort", "newest")
+    sort = filters.get("sort", DEFAULT_JOB_SORT)
     if sort not in JOB_SORTS:
-        sort = "newest"
+        sort = DEFAULT_JOB_SORT
     jobs = jobs.order_by(*JOB_SORTS[sort][1])
     page = Paginator(jobs, 30).get_page(filters.get("page"))
     template = (
@@ -90,10 +138,22 @@ def dashboard(request):
         template,
         {
             "page": page,
+            "job_tab": job_tab,
+            "job_tabs": JOB_TABS,
             "today": today,
             "sort": sort,
             "sort_options": JOB_SORTS.items(),
-            "tracking_options": Job.Tracking.choices,
+            "audience_options": (
+                *AUDIENCE_OPTIONS,
+                *(
+                    (f"person-{person.slug}", person.name)
+                    for person in Person.objects.filter(enabled=True)
+                ),
+            ),
+            "availability_options": AVAILABILITY_OPTIONS,
+            "selected_audiences": filters.getlist("audience"),
+            "selected_availability": selected_availability,
+            "selected_companies": selected_companies,
             "companies": Company.objects.filter(source__jobs__isnull=False)
             .distinct()
             .order_by("name", "pk"),
@@ -120,6 +180,13 @@ def source_list(request):
 
 class JobSerializer(serializers.ModelSerializer):
     company = serializers.CharField(source="source.company.name", read_only=True)
+    relevant_people = serializers.SlugRelatedField(
+        many=True, read_only=True, slug_field="slug"
+    )
+    relevant_ivana = serializers.SerializerMethodField()
+
+    def get_relevant_ivana(self, job):
+        return any(person.slug == "ivana" for person in job.relevant_people.all())
 
     class Meta:
         model = Job
@@ -133,6 +200,7 @@ class JobSerializer(serializers.ModelSerializer):
             "first_seen",
             "relevant",
             "relevant_ivana",
+            "relevant_people",
         )
 
 

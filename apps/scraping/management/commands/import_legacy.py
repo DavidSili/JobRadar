@@ -11,7 +11,7 @@ from apps.jobs.models import Job
 from apps.matching.rules import matches
 from apps.scraping.browser import job_url
 from apps.scraping.models import ScanRun
-from apps.sources.models import MatchingRules, Source
+from apps.sources.models import MatchingRules, Person, Source
 
 
 def read(path, default):
@@ -46,13 +46,17 @@ class Command(BaseCommand):
         config = read(config_path, {})
         companies = config if isinstance(config, list) else config["sites"]
         settings = {} if isinstance(config, list) else config.get("settings", {})
-        rules, _ = MatchingRules.objects.get_or_create(
+        rules, first_import = MatchingRules.objects.get_or_create(
             pk=1,
             defaults={
                 "personal": settings.get("match", ""),
-                "ivana": settings.get("match_ivana", ""),
             },
         )
+        ivana = Person.objects.filter(slug="ivana").first()
+        if first_import and ivana is None and settings.get("match_ivana"):
+            ivana = Person.objects.create(
+                name="Ivana", slug="ivana", pattern=settings["match_ivana"]
+            )
         archive = directory / "data" / "careers"
         entries = read(archive / "registry.json", {})
         by_website = {}
@@ -106,7 +110,9 @@ class Command(BaseCommand):
             for item in report.get("new_jobs", []):
                 source = by_name.get(item["company"])
                 if source:
-                    job_count += self.import_job(source, item, when, rules)
+                    job_count += self.import_job(
+                        source, item, when, rules, first_import
+                    )
 
         for website, entry in entries.items():
             source = by_website[website]
@@ -115,7 +121,11 @@ class Command(BaseCommand):
                     entry.get("last_success_at") or entry.get("last_attempt_at")
                 )
                 job_count += self.import_job(
-                    source, {"id": key, **item}, fallback or timezone.now(), rules
+                    source,
+                    {"id": key, **item},
+                    fallback or timezone.now(),
+                    rules,
+                    first_import,
                 )
         self.stdout.write(
             self.style.SUCCESS(
@@ -151,7 +161,7 @@ class Command(BaseCommand):
         if entry.get("name"):
             by_name[entry["name"]] = source
 
-    def import_job(self, source, item, when, rules):
+    def import_job(self, source, item, when, rules, first_import):
         if not item.get("url") or not item.get("title"):
             return 0
         url = job_url(item["url"])
@@ -168,12 +178,22 @@ class Command(BaseCommand):
                 "location": item.get("location") or "",
                 "detail_complete": bool(item.get("detail_complete")),
                 "relevant": item.get("relevant", matches(title, rules.personal)),
-                "relevant_ivana": item.get(
-                    "relevant_ivana", matches(title, rules.ivana)
-                ),
             },
         )
-        if not created:
+        if created:
+            if first_import and item.get("relevant_ivana"):
+                Person.objects.get_or_create(slug="ivana", defaults={"name": "Ivana"})
+            people = Person.objects.filter(enabled=True)
+            job.relevant_people.set(
+                person.pk
+                for person in people
+                if (
+                    item.get("relevant_ivana", matches(title, person.pattern))
+                    if person.slug == "ivana"
+                    else matches(title, person.pattern)
+                )
+            )
+        else:
             fields = []
             for field in ("body", "location", "detail_complete"):
                 if not getattr(job, field) and item.get(field):

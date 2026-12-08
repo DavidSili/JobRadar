@@ -3,53 +3,64 @@
 <h1 class="h2 mb-3">Oglasi za posao</h1>
 <form class="row g-3 mb-4" action="{% url 'jobs' %}" method="get"
       hx-get="{% url 'jobs' %}" hx-target="#results" hx-swap="outerHTML" hx-push-url="true">
+  <input type="hidden" name="tab" value="{{ job_tab }}">
   <div class="col-md-4">
     <label class="form-label" for="q">Naslov ili kompanija</label>
     <input class="form-control" id="q" name="q" value="{{ request.GET.q }}">
   </div>
   <div class="col-md-4">
-    <label class="form-label" for="company">Kompanija</label>
-    <select class="form-select" id="company" name="company">
-      <option value="">Sve kompanije</option>
-      {% for company in companies %}
-      <option value="{{ company.pk }}"{% if company.pk|stringformat:"s" == request.GET.company %} selected{% endif %}>{{ company.name }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="col-md-4">
     <label class="form-label" for="location">Lokacija</label>
     <input class="form-control" id="location" name="location" value="{{ request.GET.location }}">
   </div>
-  <div class="col-sm-6 col-lg-3">
+  <div class="col-md-4">
     <label class="form-label" for="date">Datum prvog pronalaska</label>
     <input class="form-control" id="date" type="date" name="date" value="{{ request.GET.date }}">
   </div>
+
+  <fieldset class="col-sm-6 col-lg-3">
+    <legend class="form-label float-none w-auto fs-6">Kompanije</legend>
+    <details class="border rounded p-2"{% if selected_companies %} open{% endif %}>
+      <summary>Izaberi kompanije</summary>
+      <div class="job-company-filters overflow-auto mt-2">
+        {% for company in companies %}
+        <div class="form-check">
+          <input class="form-check-input" id="company-{{ company.pk }}" name="company" type="checkbox" value="{{ company.pk }}"{% if company.pk in selected_companies %} checked{% endif %}>
+          <label class="form-check-label" for="company-{{ company.pk }}">{{ company.name }}</label>
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+  </fieldset>
+
+  <fieldset class="col-sm-6 col-lg-3">
+    <legend class="form-label float-none w-auto fs-6">Relevantnost</legend>
+    {% for value, label in audience_options %}
+    <div class="form-check">
+      <input class="form-check-input" id="audience-{{ value }}" name="audience" type="checkbox" value="{{ value }}"{% if value in selected_audiences %} checked{% endif %}>
+      <label class="form-check-label" for="audience-{{ value }}">{{ label }}</label>
+    </div>
+    {% endfor %}
+  </fieldset>
+
+  {% if job_tab == 'applied' %}
+  <fieldset class="col-sm-6 col-lg-3">
+    <legend class="form-label float-none w-auto fs-6">Dostupnost</legend>
+    {% for value, label in availability_options %}
+    <div class="form-check">
+      <input class="form-check-input" id="availability-{{ value }}" name="availability" type="checkbox" value="{{ value }}"{% if value in selected_availability %} checked{% endif %}>
+      <label class="form-check-label" for="availability-{{ value }}">{{ label }}</label>
+    </div>
+    {% endfor %}
+  </fieldset>
+  {% else %}
   <div class="col-sm-6 col-lg-3">
-    <label class="form-label" for="audience">Relevantnost</label>
-    <select class="form-select" id="audience" name="audience">
-      <option value="">Sve kategorije</option>
-      <option value="me"{% if request.GET.audience == "me" %} selected{% endif %}>Za tebe</option>
-      <option value="ivana"{% if request.GET.audience == "ivana" %} selected{% endif %}>Za Ivanu</option>
-      <option value="both"{% if request.GET.audience == "both" %} selected{% endif %}>Za oboje</option>
-    </select>
+    <div class="form-check">
+      <input class="form-check-input" id="show-hidden" name="show_hidden" type="checkbox" value="1"{% if request.GET.show_hidden == "1" %} checked{% endif %}>
+      <label class="form-check-label" for="show-hidden">Prikaži sakrivene oglase</label>
+    </div>
   </div>
-  <div class="col-sm-6 col-lg-3">
-    <label class="form-label" for="availability">Dostupnost</label>
-    <select class="form-select" id="availability" name="availability">
-      <option value="">Aktuelni i istekli sa prijavom</option><option value="active"{% if request.GET.availability == "active" %} selected{% endif %}>Samo aktuelni</option>
-      <option value="closed"{% if request.GET.availability == "closed" %} selected{% endif %}>Istekli</option>
-      <option value="all"{% if request.GET.availability == "all" %} selected{% endif %}>Svi oglasi</option>
-    </select>
-  </div>
-  <div class="col-sm-6 col-lg-3">
-    <label class="form-label" for="tracking">Moj status</label>
-    <select class="form-select" id="tracking" name="tracking">
-      <option value="">Svi statusi</option>
-      {% for value, label in tracking_options %}
-      <option value="{{ value }}"{% if request.GET.tracking == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
+  {% endif %}
+
   <div class="col-sm-6 col-lg-3">
     <label class="form-label" for="sort">Sortiraj po</label>
     <select class="form-select" id="sort" name="sort">
@@ -64,7 +75,7 @@
   </div>
   <div class="col-auto align-self-end">
     <button class="btn btn-primary">Prikaži</button>
-    <a class="btn btn-outline-secondary" href="{% url 'jobs' %}">Obriši filtere</a>
+    <a class="btn btn-outline-secondary" href="{% url 'jobs' %}{% if job_tab != 'active' %}?tab={{ job_tab }}{% endif %}">Obriši filtere</a>
   </div>
 </form>
 {% include "jobs/results.html" %}

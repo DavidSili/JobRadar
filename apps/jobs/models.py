@@ -14,6 +14,7 @@ class Job(models.Model):
     url = models.URLField(max_length=2000)
     title = models.TextField()
     body = models.TextField(blank=True)
+    body_html = models.TextField(blank=True)
     location = models.TextField(blank=True)
     first_seen = models.DateTimeField(db_index=True)
     is_active = models.BooleanField(default=True)
@@ -21,7 +22,9 @@ class Job(models.Model):
         max_length=10, choices=Tracking.choices, default=Tracking.UNTRACKED
     )
     relevant = models.BooleanField(default=False)
-    relevant_ivana = models.BooleanField(default=False)
+    relevant_people = models.ManyToManyField(
+        "sources.Person", blank=True, related_name="relevant_jobs"
+    )
     detail_complete = models.BooleanField(default=False)
 
     class Meta:

@@ -14,7 +14,7 @@ from apps.matching.rules import matches
 from apps.scraping.browser import discover, job_details, retry_forbidden, scan
 from apps.scraping.contracts import JobData, SourceOptions
 from apps.scraping.models import ScanRun
-from apps.sources.models import MatchingRules, Source
+from apps.sources.models import MatchingRules, Person, Source
 
 logger = logging.getLogger("jobradar")
 SCRAPE_ERRORS = (
@@ -36,6 +36,7 @@ def check_sources(*, force=False, company=None):
     if not ids:
         return
     rules = MatchingRules.objects.filter(pk=1).first() or MatchingRules()
+    people = list(Person.objects.filter(enabled=True))
     # Keep Playwright's event loop off the thread that uses Django's ORM.
     with ThreadPoolExecutor(max_workers=1) as browser_thread:
 
@@ -59,13 +60,15 @@ def check_sources(*, force=False, company=None):
                 return headed
 
             for source_id in ids:
-                check_source(source_id, rules, headless, get_headed, force, run_browser)
+                check_source(
+                    source_id, rules, headless, get_headed, force, run_browser, people
+                )
         finally:
             run_browser(browser_stack.close)
 
 
 @transaction.atomic
-def check_source(source_id, rules, headless, get_headed, force, run_browser):
+def check_source(source_id, rules, headless, get_headed, force, run_browser, people=()):
     source = (
         Source.objects.select_for_update().select_related("company").get(pk=source_id)
     )
@@ -123,8 +126,14 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser):
                 and details.get("retry_title")
                 and re.search(details["retry_title"], previous.title, re.I)
             )
+            needs_rich_body = (
+                details and details.get("body") and previous and not previous.body_html
+            )
             if details and (
-                not previous or not previous.detail_complete or stale_title
+                not previous
+                or not previous.detail_complete
+                or stale_title
+                or needs_rich_body
             ):
                 try:
                     item.update(
@@ -138,21 +147,28 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser):
                     )
             elif previous and previous.detail_complete:
                 item["title"] = previous.title
+                if details and details.get("body") and previous.body_html:
+                    item.pop("body", None)
+                    item.pop("body_html", None)
             data = JobData.model_validate(item).model_dump(exclude_none=True)
             data["url"] = item["url"]
             title = data["title"]
             data.update(
                 is_active=True,
                 relevant=matches(title, rules.personal),
-                relevant_ivana=matches(title, rules.ivana),
             )
             if previous:
                 for field, value in data.items():
                     setattr(previous, field, value)
                 previous.save(update_fields=list(data))
             else:
-                Job.objects.create(source=source, key=key, first_seen=now, **data)
+                previous = Job.objects.create(
+                    source=source, key=key, first_seen=now, **data
+                )
                 run.new_jobs += 1
+            previous.relevant_people.set(
+                person.pk for person in people if matches(title, person.pattern)
+            )
         if complete_listing:
             Job.objects.filter(source=source, is_active=True).exclude(
                 key__in=found

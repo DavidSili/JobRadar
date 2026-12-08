@@ -15,6 +15,8 @@ from urllib.parse import (
 from bs4 import BeautifulSoup
 from playwright.sync_api import Error, TimeoutError
 
+from apps.jobs.descriptions import description_fields
+
 CAREER = re.compile(
     r"\b(careers?|jobs|vacancies|open positions|join (us|our team)|work with us|"
     r"karijer[aeu]|zaposlenje|poslovi|otvorene pozicije|pridru[žz]i (nam )?se|"
@@ -169,7 +171,10 @@ def job_links(base, html, pattern):
             url = web_url(base, target if isinstance(target, str) and target else base)
             if url and isinstance(item.get("title"), str):
                 url = job_url(url)
-                jobs[url] = {"url": url, "title": item["title"]}
+                job = {"url": url, "title": item["title"]}
+                if isinstance(description := item.get("description"), str):
+                    job.update(description_fields(description, url))
+                jobs[url] = job
     return jobs
 
 
@@ -223,9 +228,10 @@ def selected_jobs(base, html, company):
             if selector := listing.get(field):
                 node = card.select_one(selector)
                 if node:
-                    job[field] = node.get_text(
-                        "\n" if field == "body" else " ", strip=True
-                    )
+                    if field == "body":
+                        job.update(description_fields(node.decode_contents(), base))
+                    else:
+                        job[field] = node.get_text(" ", strip=True)
         jobs[key] = job
     return jobs
 
@@ -356,8 +362,17 @@ def job_details(page, job, settings):
     for field in ("title", "body", "location"):
         selector = settings.get(field)
         if selector:
-            value = page.locator(selector).first.inner_text(timeout=5000).strip()
-            if not value:
-                raise ValueError(f"Empty detail field {field}: {selector}")
-            values[field] = value
+            node = page.locator(selector).first
+            if field == "body":
+                description = description_fields(
+                    node.inner_html(timeout=5000), page.url
+                )
+                if not description:
+                    raise ValueError(f"Empty detail field {field}: {selector}")
+                values.update(description)
+            else:
+                value = node.inner_text(timeout=5000).strip()
+                if not value:
+                    raise ValueError(f"Empty detail field {field}: {selector}")
+                values[field] = value
     return values

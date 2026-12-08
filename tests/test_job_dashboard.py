@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.companies.models import Company
 from apps.jobs.models import Job
 from apps.scraping.service import check_source
-from apps.sources.models import MatchingRules, Source
+from apps.sources.models import MatchingRules, Person, Source
 
 
 @pytest.fixture
@@ -29,14 +29,16 @@ def make_job(source, title, days_ago=0, **fields):
 
 
 def test_dashboard_filters_and_tracking(client, source):
-    new = make_job(source, "Zulu posao", relevant=True, relevant_ivana=True)
+    ivana = Person.objects.create(name="Ivana", slug="ivana")
+    new = make_job(source, "Zulu posao", relevant=True)
+    new.relevant_people.add(ivana)
     make_job(source, "Alfa posao", days_ago=1)
     make_job(source, "Zatvoren posao", is_active=False)
 
     response = client.get("/")
     assert [job.title for job in response.context["page"]] == [new.title, "Alfa posao"]
     assert response.content.count(b">new<") == 1
-    assert b"job-card-personal job-card-ivana" in response.content
+    assert b"job-card-personal job-card-extra" in response.content
     assert [
         job.title for job in client.get("/", {"sort": "title"}).context["page"]
     ] == [
@@ -47,7 +49,7 @@ def test_dashboard_filters_and_tracking(client, source):
         new
     ]
     assert (
-        list(client.get("/", {"availability": "closed"}).context["page"])[0].title
+        list(client.get("/", {"tab": "expired"}).context["page"])[0].title
         == "Zatvoren posao"
     )
 
@@ -59,7 +61,15 @@ def test_dashboard_filters_and_tracking(client, source):
         assert response.url == "/?sort=title"
         new.refresh_from_db()
         assert new.tracking == value
-        assert new in client.get("/", {"tracking": value}).context["page"]
+        dashboard = client.get("/").context
+        if value == "applied":
+            assert new in client.get("/", {"tab": "applied"}).context["page"]
+            assert new not in dashboard["page"]
+        elif value == "dismissed":
+            assert new not in dashboard["page"]
+            assert new in client.get("/", {"show_hidden": "1"}).context["page"]
+        else:
+            assert new in dashboard["page"]
 
 
 def test_listing_availability_requires_complete_scan(source, monkeypatch):
@@ -89,13 +99,162 @@ def test_expired_applications_stay_on_dashboard(client, source):
     )
     make_job(source, "Istekao bez prijave", is_active=False)
 
-    response = client.get("/")
+    assert not list(client.get("/").context["page"])
+    response = client.get("/", {"tab": "applied"})
     assert list(response.context["page"]) == [applied]
     assert b">Istekao<" in response.content
     assert b">Aplicirao sam<" in response.content
-    assert not list(client.get("/", {"availability": "active"}).context["page"])
+    assert not list(
+        client.get("/", {"tab": "applied", "availability": "active"}).context["page"]
+    )
     assert list(
-        client.get("/", {"availability": "closed", "tracking": "applied"}).context[
+        client.get("/", {"tab": "applied", "availability": "closed"}).context["page"]
+    ) == [applied]
+    assert [
+        job.title for job in client.get("/", {"tab": "expired"}).context["page"]
+    ] == ["Istekao bez prijave"]
+
+
+def test_scraped_description_preserves_safe_markup(client, source):
+    from bs4 import BeautifulSoup
+
+    from apps.scraping.browser import selected_jobs
+
+    listing = BeautifulSoup(
+        """
+        <article><h2>Python Developer</h2><a class="posting" href="/jobs/1">Job</a>
+        <div class="description"><h3>Requirements</h3><strong>Python</strong>
+        <em>Remote</em><ul><li>Testing</li></ul>
+        <table><tr><th>Office</th><td>Belgrade</td></tr></table>
+        <a href="../benefits">Benefits</a>
+        <a href="javascript:alert(1)" onclick="alert(1)">Unsafe</a>
+        <span hx-get="/unexpected" style="display:none">Safe text</span>
+        <script>alert(2)</script><iframe src="/unexpected"></iframe></div></article>
+        """,
+        "html.parser",
+    )
+    scraped = selected_jobs(
+        "https://example.com/openings/",
+        listing,
+        {
+            "listing": {
+                "items": "article",
+                "title": "h2",
+                "link": ".posting",
+                "body": ".description",
+            }
+        },
+    )
+    description = scraped["https://example.com/jobs/1"]
+    make_job(
+        source,
+        "Python Developer",
+        body=description["body"],
+        body_html=description["body_html"],
+    )
+    make_job(source, "Legacy job", body="<strong>Original text</strong>")
+
+    assert "Python" in description["body"] and "alert" not in description["body"]
+    response = client.get("/")
+    rendered = BeautifulSoup(response.content, "html.parser")
+    rich = rendered.select_one(".job-description:has(h3)")
+    assert rich.h3.get_text() == "Requirements"
+    assert rich.strong.get_text() == "Python"
+    assert rich.em.get_text() == "Remote"
+    assert rich.li.get_text() == "Testing"
+    assert rich.table.td.get_text() == "Belgrade"
+    assert rich.find("a", string="Benefits")["href"] == "https://example.com/benefits"
+    assert not rich.find("a", string="Unsafe").has_attr("href")
+    assert not rich.select("script, iframe, [onclick], [hx-get], [style]")
+    assert b"&lt;strong&gt;Original text&lt;/strong&gt;" in response.content
+
+
+def test_default_sort_prioritizes_both_audiences(client, source):
+    personal = make_job(source, "Personal", days_ago=2, relevant=True)
+    profile = Person.objects.create(name="Ivana", slug="ivana")
+    ivana = make_job(source, "Ivana", days_ago=1)
+    ivana.relevant_people.add(profile)
+    other = make_job(source, "Newer", days_ago=0)
+
+    assert list(client.get("/").context["page"]) == [ivana, personal, other]
+    assert list(client.get("/", {"sort": "newest"}).context["page"]) == [
+        other,
+        ivana,
+        personal,
+    ]
+
+
+def test_multiple_checkbox_filters(client, source):
+    other_company = Company.objects.create(
+        name="Drugi", website="https://other.example/"
+    )
+    other_source = Source.objects.create(company=other_company)
+    personal = make_job(
+        source, "Personal role", tracking=Job.Tracking.APPLIED, relevant=True
+    )
+    ivana = make_job(
+        other_source,
+        "Ivana role",
+        tracking=Job.Tracking.DISMISSED,
+        is_active=False,
+    )
+    ivana.relevant_people.add(Person.objects.create(name="Ivana", slug="ivana"))
+    ivana.relevant_people.add(Person.objects.create(name="Ana", slug="ana"))
+    make_job(source, "Unmatched role", tracking=Job.Tracking.APPLIED)
+    response = client.get(
+        "/",
+        {
+            "company": [source.company_id, other_company.pk],
+            "audience": ["me", "person-ivana", "person-ana"],
+            "tab": "expired",
+            "show_hidden": "1",
+        },
+    )
+    assert list(response.context["page"]) == [ivana]
+    assert list(
+        client.get("/", {"tab": "applied", "audience": ["me", "person-ivana"]}).context[
             "page"
         ]
-    ) == [applied]
+    ) == [personal]
+    assert (
+        b'name="audience" type="checkbox" value="person-ivana" checked'
+        in response.content
+    )
+    assert b'name="show_hidden" type="checkbox" value="1" checked' in response.content
+
+
+def test_people_rules_reclassify_existing_jobs_through_admin(admin_client, source):
+    job = make_job(source, "Python Illustrator")
+    response = admin_client.post(
+        reverse("admin:sources_person_add"),
+        {
+            "name": "Ana",
+            "slug": "ana",
+            "pattern": "Python",
+            "enabled": "on",
+            "_save": "Save",
+        },
+    )
+    assert response.status_code == 302
+    person = Person.objects.get(slug="ana")
+    assert job.relevant_people.get() == person
+    assert list(admin_client.get("/", {"audience": "person-ana"}).context["page"]) == [
+        job
+    ]
+
+    response = admin_client.post(
+        reverse("admin:sources_person_change", args=[person.pk]),
+        {"name": "Ana", "pattern": "[", "enabled": "on", "_save": "Save"},
+    )
+    assert response.status_code == 200
+    assert "pattern" in response.context["adminform"].form.errors
+    person.refresh_from_db()
+    assert person.pattern == "Python"
+
+    response = admin_client.post(
+        reverse("admin:sources_person_change", args=[person.pk]),
+        {"name": "Ana", "pattern": "Illustrator", "_save": "Save"},
+    )
+    assert response.status_code == 302
+    assert not job.relevant_people.exists()
+    assert b'id="audience-person-ana"' not in admin_client.get("/").content

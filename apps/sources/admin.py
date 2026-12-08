@@ -1,11 +1,16 @@
+import re
+
+from django import forms
 from django.contrib import admin
 from django.db.models import Case, CharField, F, Value, When
 from django.utils.html import format_html
 
 from apps.companies.models import Company
+from apps.jobs.models import Job
+from apps.matching.rules import matches
 from apps.scraping.models import ScanRun
 from apps.sources.forms import SourceForm
-from apps.sources.models import MatchingRules, Source
+from apps.sources.models import MatchingRules, Person, Source
 
 
 class SourceInline(admin.StackedInline):
@@ -137,6 +142,46 @@ class CompanyAdmin(admin.ModelAdmin):
 @admin.register(Source)
 class SourceAdmin(admin.ModelAdmin):
     form = SourceForm
+
+
+class PersonForm(forms.ModelForm):
+    class Meta:
+        model = Person
+        fields = "__all__"
+        help_texts = {"pattern": "Regularni izraz koji se primenjuje na naslov oglasa."}
+
+    def clean_pattern(self):
+        pattern = self.cleaned_data["pattern"]
+        try:
+            re.compile(pattern, re.I)
+        except re.error as error:
+            raise forms.ValidationError(str(error)) from error
+        return pattern
+
+
+@admin.register(Person)
+class PersonAdmin(admin.ModelAdmin):
+    form = PersonForm
+    list_display = ("name", "enabled")
+    list_filter = ("enabled",)
+
+    def get_prepopulated_fields(self, request, obj=None):
+        return {} if obj else {"slug": ("name",)}
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("slug",) if obj else ()
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if (
+            not change
+            or "pattern" in form.changed_data
+            or "enabled" in form.changed_data
+        ):
+            jobs = Job.objects.values_list("pk", "title").iterator()
+            obj.relevant_jobs.set(
+                pk for pk, title in jobs if obj.enabled and matches(title, obj.pattern)
+            )
 
 
 admin.site.register([MatchingRules, ScanRun])

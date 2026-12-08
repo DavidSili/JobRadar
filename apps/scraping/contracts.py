@@ -16,5 +16,6 @@ class JobData(BaseModel):
     url: HttpUrl
     title: str
     body: str | None = None
+    body_html: str | None = None
     location: str | None = None
     detail_complete: bool | None = None

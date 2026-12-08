@@ -19,4 +19,17 @@ class Source(models.Model):
 
 class MatchingRules(models.Model):
     personal = models.TextField(blank=True)
-    ivana = models.TextField(blank=True)
+
+
+class Person(models.Model):
+    name = models.CharField(max_length=100)
+    slug = models.SlugField(unique=True)
+    pattern = models.TextField(blank=True)
+    enabled = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name", "pk")
+        verbose_name_plural = "Osobe za relevantnost"
+
+    def __str__(self):
+        return self.name
