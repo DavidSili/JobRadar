@@ -2,18 +2,70 @@
 {% block content %}
 <h1 class="h2 mb-3">Oglasi za posao</h1>
 <form class="row g-3 mb-4" action="{% url 'jobs' %}" method="get"
-      hx-get="{% url 'jobs' %}" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
-<div class="col-sm"><label class="form-label" for="q">Naslov ili kompanija</label>
-<input class="form-control" id="q" name="q" value="{{ request.GET.q }}"></div>
-<div class="col-sm"><label class="form-label" for="date">Datum pronalaska</label>
-<input class="form-control" id="date" type="date" name="date" value="{{ request.GET.date }}"></div>
-<div class="col-sm"><label class="form-label" for="audience">Kategorija</label>
-<select class="form-select" id="audience" name="audience">
-<option value="">Svi oglasi</option>
-<option value="me" {% if request.GET.audience == 'me' %}selected{% endif %}>Za tebe</option>
-<option value="ivana" {% if request.GET.audience == 'ivana' %}selected{% endif %}>Za Ivanu</option>
-</select></div>
-<div class="col-auto align-self-end"><button class="btn btn-primary">Prikaži</button></div>
+      hx-get="{% url 'jobs' %}" hx-target="#results" hx-swap="outerHTML" hx-push-url="true">
+  <div class="col-md-4">
+    <label class="form-label" for="q">Naslov ili kompanija</label>
+    <input class="form-control" id="q" name="q" value="{{ request.GET.q }}">
+  </div>
+  <div class="col-md-4">
+    <label class="form-label" for="company">Kompanija</label>
+    <select class="form-select" id="company" name="company">
+      <option value="">Sve kompanije</option>
+      {% for company in companies %}
+      <option value="{{ company.pk }}"{% if company.pk|stringformat:"s" == request.GET.company %} selected{% endif %}>{{ company.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-4">
+    <label class="form-label" for="location">Lokacija</label>
+    <input class="form-control" id="location" name="location" value="{{ request.GET.location }}">
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="date">Datum prvog pronalaska</label>
+    <input class="form-control" id="date" type="date" name="date" value="{{ request.GET.date }}">
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="audience">Relevantnost</label>
+    <select class="form-select" id="audience" name="audience">
+      <option value="">Sve kategorije</option>
+      <option value="me"{% if request.GET.audience == "me" %} selected{% endif %}>Za tebe</option>
+      <option value="ivana"{% if request.GET.audience == "ivana" %} selected{% endif %}>Za Ivanu</option>
+      <option value="both"{% if request.GET.audience == "both" %} selected{% endif %}>Za oboje</option>
+    </select>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="availability">Dostupnost</label>
+    <select class="form-select" id="availability" name="availability">
+      <option value="">Aktuelni i istekli sa prijavom</option><option value="active"{% if request.GET.availability == "active" %} selected{% endif %}>Samo aktuelni</option>
+      <option value="closed"{% if request.GET.availability == "closed" %} selected{% endif %}>Istekli</option>
+      <option value="all"{% if request.GET.availability == "all" %} selected{% endif %}>Svi oglasi</option>
+    </select>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="tracking">Moj status</label>
+    <select class="form-select" id="tracking" name="tracking">
+      <option value="">Svi statusi</option>
+      {% for value, label in tracking_options %}
+      <option value="{{ value }}"{% if request.GET.tracking == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <label class="form-label" for="sort">Sortiraj po</label>
+    <select class="form-select" id="sort" name="sort">
+      {% for value, option in sort_options %}
+      <option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ option.0 }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-auto align-self-end pb-sm-2 form-check ms-3">
+    <input class="form-check-input" id="new" name="new" type="checkbox" value="1"{% if request.GET.new == "1" %} checked{% endif %}>
+    <label class="form-check-label" for="new">Samo današnji</label>
+  </div>
+  <div class="col-auto align-self-end">
+    <button class="btn btn-primary">Prikaži</button>
+    <a class="btn btn-outline-secondary" href="{% url 'jobs' %}">Obriši filtere</a>
+  </div>
 </form>
 {% include "jobs/results.html" %}
 {% endblock %}

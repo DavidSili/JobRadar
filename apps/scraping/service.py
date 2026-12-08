@@ -109,6 +109,7 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser):
         found, run.status, run.pages = navigate(
             lambda current: scan(current, source.career_url, config)
         )
+        complete_listing = run.status in {"ok", "empty"}
         run.jobs_found = len(found)
         existing = {
             row.key: row for row in Job.objects.filter(source=source, key__in=found)
@@ -141,6 +142,7 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser):
             data["url"] = item["url"]
             title = data["title"]
             data.update(
+                is_active=True,
                 relevant=matches(title, rules.personal),
                 relevant_ivana=matches(title, rules.ivana),
             )
@@ -151,6 +153,10 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser):
             else:
                 Job.objects.create(source=source, key=key, first_seen=now, **data)
                 run.new_jobs += 1
+        if complete_listing:
+            Job.objects.filter(source=source, is_active=True).exclude(
+                key__in=found
+            ).update(is_active=False)
         if run.detail_errors and run.status == "ok":
             run.status = "detail_error"
         if run.status == "no_jobs_detected":

@@ -1,13 +1,24 @@
 <section id="results" aria-live="polite">
 <p class="text-secondary">{{ page.paginator.count }} oglasa</p>
 {% for job in page %}
-<article class="card mb-2"><div class="card-body">
-<h2 class="h5"><a href="{{ job.url }}">{{ job.title }}</a></h2>
-<p class="mb-2">{{ job.source.company.name }} · {{ job.first_seen|date:"d.m.Y." }}{% if job.location %} · {{ job.location }}{% endif %}</p>
-{% if job.relevant %}<span class="badge text-bg-success">Za tebe</span>{% endif %}
-{% if job.relevant_ivana %}<span class="badge text-bg-primary">Za Ivanu</span>{% endif %}
-{% if job.body %}<details class="mt-2"><summary>Opis oglasa</summary><div class="mt-2">{{ job.body|linebreaksbr }}</div></details>{% endif %}
-</div></article>
+<article class="card mb-2 job-card{% if job.relevant %} job-card-personal{% endif %}{% if job.relevant_ivana %} job-card-ivana{% endif %}">
+  <div class="card-body">
+    <h2 class="h5"><a href="{{ job.url }}">{{ job.title }}</a></h2>
+    <p class="mb-2">{{ job.source.company.name }} · Pronađen {{ job.first_seen|date:"d.m.Y." }}{% if job.location %} · {{ job.location }}{% endif %}</p>
+    {% if job.first_seen|date:"Y-m-d" == today|date:"Y-m-d" %}<span class="badge text-bg-primary">new</span>{% endif %}
+    {% if job.relevant %}<span class="badge job-badge-personal">Za tebe</span>{% endif %}
+    {% if job.relevant_ivana %}<span class="badge job-badge-ivana">Za Ivanu</span>{% endif %}
+    {% if not job.is_active %}<span class="badge text-bg-secondary">Istekao</span>{% endif %}
+    {% if job.tracking != "untracked" %}<span class="badge text-bg-dark">{{ job.get_tracking_display }}</span>{% endif %}
+    {% if job.body %}<details class="mt-2"><summary>Opis oglasa</summary><div class="mt-2">{{ job.body|linebreaksbr }}</div></details>{% endif %}
+    <form class="mt-3 d-flex flex-wrap gap-2" method="post" action="{% url 'job-tracking' job.pk %}{% querystring %}">
+      {% csrf_token %}
+      {% if job.tracking != "applied" %}<button class="btn btn-sm btn-outline-primary" name="tracking" value="applied">Aplicirao sam</button>{% endif %}
+      {% if job.tracking != "dismissed" %}<button class="btn btn-sm btn-outline-secondary" name="tracking" value="dismissed">Ne interesuje me</button>{% endif %}
+      {% if job.tracking != "untracked" %}<button class="btn btn-sm btn-outline-secondary" name="tracking" value="untracked">Poništi oznaku</button>{% endif %}
+    </form>
+  </div>
+</article>
 {% empty %}<p>Nema oglasa za izabrane filtere.</p>{% endfor %}
 {% if page.has_previous %}<a class="btn btn-outline-secondary" href="{% querystring page=page.previous_page_number %}">Prethodna</a>{% endif %}
 {% if page.has_next %}<a class="btn btn-outline-secondary" href="{% querystring page=page.next_page_number %}">Sledeća</a>{% endif %}

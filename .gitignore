@@ -235,3 +235,4 @@ node_modules/
 # SQLite sidecar files
 /db.sqlite3-wal
 /db.sqlite3-shm
+/apps/sources/static/vendor/jsoneditor/

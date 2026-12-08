@@ -1,0 +1,125 @@
+.source-json-editor {
+  --json-string: light-dark(#175c34, #92dfa8);
+  --json-number: light-dark(#a83327, #ffae9c);
+  --json-boolean: light-dark(#7d4600, #ffd090);
+  --json-null: light-dark(#254da4, #aec7ff);
+  --json-focus: light-dark(#fff5b8, #343043);
+  --json-focus-border: light-dark(#9e7400, #b6a9f1);
+  display: block;
+  width: min(100%, 54rem);
+  height: 26rem;
+  min-height: 14rem;
+  resize: vertical;
+  overflow: auto;
+}
+
+html[data-theme="light"] .source-json-editor {
+  color-scheme: light;
+}
+
+.source-json-editor div.jsoneditor {
+  color: var(--body-fg);
+  background-color: var(--body-bg);
+  border-color: var(--border-color);
+}
+
+.source-json-editor div.jsoneditor-menu {
+  background-color: var(--primary);
+  border-color: var(--border-color);
+  color: var(--primary-fg);
+}
+
+.source-json-editor .jsoneditor-navigation-bar,
+.source-json-editor div.jsoneditor-tree div.jsoneditor-frame {
+  background-color: var(--darkened-bg);
+  border-color: var(--border-color);
+  color: var(--body-quiet-color);
+}
+
+.source-json-editor div.jsoneditor-tree,
+.source-json-editor div.jsoneditor-field,
+.source-json-editor div.jsoneditor-value,
+.source-json-editor div.jsoneditor-default,
+.source-json-editor .jsoneditor-search input {
+  color: var(--body-fg);
+  background-color: var(--body-bg);
+}
+
+.source-json-editor div.jsoneditor-readonly,
+.source-json-editor div.jsoneditor-value:is(.jsoneditor-object, .jsoneditor-array),
+.source-json-editor .jsoneditor-navigation-bar .jsoneditor-navigation-bar-separator {
+  color: var(--body-quiet-color);
+}
+
+.source-json-editor div.jsoneditor-value.jsoneditor-string,
+.source-json-editor .ace-jsoneditor .ace_string {
+  color: var(--json-string);
+}
+
+.source-json-editor div.jsoneditor-value.jsoneditor-number,
+.source-json-editor .ace-jsoneditor .ace_constant.ace_numeric {
+  color: var(--json-number);
+}
+
+.source-json-editor div.jsoneditor-value.jsoneditor-boolean,
+.source-json-editor .ace-jsoneditor .ace_constant.ace_language.ace_boolean {
+  color: var(--json-boolean);
+}
+
+.source-json-editor div.jsoneditor-value.jsoneditor-null,
+.source-json-editor .ace-jsoneditor .ace_constant.ace_language {
+  color: var(--json-null);
+}
+
+.source-json-editor :is(a, div).jsoneditor-value.jsoneditor-url {
+  color: var(--link-fg);
+}
+
+.source-json-editor :is(div.jsoneditor-field, div.jsoneditor-value):is(
+    [contenteditable="true"]:focus, [contenteditable="true"]:hover,
+    .jsoneditor-highlight, .jsoneditor-highlight-active
+  ) {
+  color: var(--body-fg);
+  background-color: var(--json-focus);
+  border-color: var(--json-focus-border);
+}
+
+.source-json-editor .jsoneditor-tree tr:is(.jsoneditor-highlight, .jsoneditor-selected),
+.source-json-editor .ace-jsoneditor .ace_gutter,
+.source-json-editor .ace-jsoneditor :is(.ace_active-line, .ace_gutter-active-line) {
+  color: var(--body-quiet-color);
+  background-color: var(--darkened-bg);
+}
+
+.source-json-editor .ace-jsoneditor.ace_editor {
+  color: var(--body-fg);
+  background-color: var(--body-bg);
+}
+
+.source-json-editor .ace-jsoneditor .ace_cursor {
+  color: var(--body-fg);
+}
+
+.source-json-editor .ace-jsoneditor .ace_variable {
+  color: var(--body-loud-color);
+}
+
+.source-json-editor .ace-jsoneditor .ace_marker-layer .ace_selection {
+  background-color: var(--json-focus);
+}
+
+html[data-theme="dark"] .source-json-editor {
+  --json-icon-filter: invert(1) brightness(1.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .source-json-editor {
+    --json-icon-filter: invert(1) brightness(1.45);
+  }
+}
+
+.source-json-editor .jsoneditor-tree button:is(
+    .jsoneditor-expanded, .jsoneditor-collapsed, .jsoneditor-invisible
+  ) {
+  filter: var(--json-icon-filter, none);
+}

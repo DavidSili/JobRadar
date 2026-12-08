@@ -12,3 +12,4 @@ node_modules
 apps/jobs/static/jobradar
 
 .local-logs
+apps/sources/static/vendor/jsoneditor

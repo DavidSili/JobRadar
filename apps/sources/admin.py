@@ -1,7 +1,142 @@
 from django.contrib import admin
+from django.db.models import Case, CharField, F, Value, When
+from django.utils.html import format_html
 
 from apps.companies.models import Company
 from apps.scraping.models import ScanRun
+from apps.sources.forms import SourceForm
 from apps.sources.models import MatchingRules, Source
 
-admin.site.register([Company, Source, MatchingRules, ScanRun])
+
+class SourceInline(admin.StackedInline):
+    model = Source
+    form = SourceForm
+    fields = ("enabled", "career_url", "options", "status", "error")
+    readonly_fields = ("status", "error")
+    extra = 0
+    max_num = 1
+    can_delete = False
+    show_change_link = True
+
+
+class SourceStatusFilter(admin.SimpleListFilter):
+    title = "Status"
+    parameter_name = "source_status"
+
+    def lookups(self, request, model_admin):
+        statuses = (
+            model_admin.get_queryset(request)
+            .order_by("display_status")
+            .values_list("display_status", flat=True)
+            .distinct()
+        )
+        return [
+            ("no_source", "Bez izvora") if status is None else (status, status)
+            for status in statuses
+        ]
+
+    def queryset(self, request, queryset):
+        status = self.value()
+        if status == "no_source":
+            return queryset.filter(source__isnull=True)
+        if status:
+            return queryset.filter(display_status=status)
+        return queryset
+
+
+@admin.register(Company)
+class CompanyAdmin(admin.ModelAdmin):
+    inlines = (SourceInline,)
+    search_fields = ("name",)
+    list_filter = (SourceStatusFilter,)
+    change_list_template = "admin/companies/company/change_list.html"
+    list_display = (
+        "company_name",
+        "source_status",
+        "last_check",
+        "last_success",
+    )
+    list_select_related = ("source",)
+    ordering = ("name",)
+
+    def changelist_view(self, request, extra_context=None):
+        response = super().changelist_view(request, extra_context)
+        context = getattr(response, "context_data", None)
+        if context and (changelist := context.get("cl")):
+            columns = (
+                ("company_name", "Naziv (A-Z)", "Naziv (Z-A)"),
+                ("source_status", "Status (A-Z)", "Status (Z-A)"),
+                (
+                    "last_check",
+                    "Poslednja provera (najstarije prvo)",
+                    "Poslednja provera (najnovije prvo)",
+                ),
+                (
+                    "last_success",
+                    "Poslednji uspeh (najstarije prvo)",
+                    "Poslednji uspeh (najnovije prvo)",
+                ),
+            )
+            choices = []
+            for field, ascending, descending in columns:
+                index = changelist.list_display.index(field)
+                choices.extend(((str(index), ascending), (f"-{index}", descending)))
+            context["company_sort_choices"] = choices
+            context["company_sort"] = request.GET.get("o", choices[0][0])
+            context["company_sort_query"] = [
+                (key, value)
+                for key, values in request.GET.lists()
+                if key not in {"o", "p"}
+                for value in values
+            ]
+        return response
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                display_status=Case(
+                    When(source__enabled=False, then=Value("Isključeno")),
+                    default=F("source__status"),
+                    output_field=CharField(),
+                )
+            )
+        )
+
+    @admin.display(description="Naziv", ordering="name")
+    def company_name(self, company):
+        return company.name
+
+    @admin.display(description="Status", ordering="display_status", empty_value="—")
+    def source_status(self, company):
+        source = getattr(company, "source", None)
+        if source and source.error:
+            return format_html(
+                "{}<br><small>{}</small>", company.display_status, source.error
+            )
+        return company.display_status
+
+    @admin.display(
+        description="Poslednja provera", ordering="source__checked_at", empty_value="—"
+    )
+    def last_check(self, company):
+        source = getattr(company, "source", None)
+        return source.checked_at if source else None
+
+    @admin.display(
+        description="Poslednji uspeh",
+        ordering="source__last_success_at",
+        empty_value="—",
+    )
+    def last_success(self, company):
+        source = getattr(company, "source", None)
+        return source.last_success_at if source else None
+
+
+@admin.register(Source)
+class SourceAdmin(admin.ModelAdmin):
+    form = SourceForm
+
+
+admin.site.register([MatchingRules, ScanRun])

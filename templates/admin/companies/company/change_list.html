@@ -1,0 +1,19 @@
+{% extends "admin/change_list.html" %}
+
+{% block search %}
+  {{ block.super }}
+  {% if company_sort_choices %}
+    <form method="get">
+      {% for name, value in company_sort_query %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}
+      <label for="company-sort">Sortiraj po</label>
+      <select id="company-sort" name="o">
+        {% for value, label in company_sort_choices %}
+          <option value="{{ value }}"{% if value == company_sort %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">Primeni</button>
+    </form>
+  {% endif %}
+{% endblock %}

@@ -3,9 +3,11 @@
   "private": true,
   "scripts": {
     "css:build": "sass --style=compressed --no-source-map scss:apps/jobs/static/jobradar",
-    "css:watch": "sass --watch --embed-sources scss:apps/jobs/static/jobradar"
+    "css:watch": "sass --watch --embed-sources scss:apps/jobs/static/jobradar",
+    "postinstall": "node scripts/copy-jsoneditor.cjs"
   },
   "devDependencies": {
+    "jsoneditor": "10.4.3",
     "sass": "1.105.1"
   }
 }

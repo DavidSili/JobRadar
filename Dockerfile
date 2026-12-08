@@ -1,6 +1,7 @@
 FROM node:24-slim AS styles
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts/copy-jsoneditor.cjs ./scripts/
 RUN npm ci --include=dev
 COPY scss ./scss
 RUN npm run css:build
@@ -17,3 +18,4 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY . .
 COPY --from=styles /app/apps/jobs/static/jobradar ./apps/jobs/static/jobradar
+COPY --from=styles /app/apps/sources/static/vendor/jsoneditor ./apps/sources/static/vendor/jsoneditor

@@ -2,6 +2,11 @@ from django.db import models
 
 
 class Job(models.Model):
+    class Tracking(models.TextChoices):
+        UNTRACKED = "untracked", "Bez oznake"
+        APPLIED = "applied", "Aplicirao sam"
+        DISMISSED = "dismissed", "Ne interesuje me"
+
     source = models.ForeignKey(
         "sources.Source", on_delete=models.CASCADE, related_name="jobs"
     )
@@ -11,6 +16,10 @@ class Job(models.Model):
     body = models.TextField(blank=True)
     location = models.TextField(blank=True)
     first_seen = models.DateTimeField(db_index=True)
+    is_active = models.BooleanField(default=True)
+    tracking = models.CharField(
+        max_length=10, choices=Tracking.choices, default=Tracking.UNTRACKED
+    )
     relevant = models.BooleanField(default=False)
     relevant_ivana = models.BooleanField(default=False)
     detail_complete = models.BooleanField(default=False)
