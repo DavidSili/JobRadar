@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Sass build output
+node_modules/
+/apps/jobs/static/jobradar/
+
+/.local-logs/
+
+# Local environment overrides
+/.env.*
+!/.env.example
+
+# SQLite sidecar files
+/db.sqlite3-wal
+/db.sqlite3-shm

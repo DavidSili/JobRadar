@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h2 mb-3">Oglasi za posao</h1>
+<form class="row g-3 mb-4" action="{% url 'jobs' %}" method="get"
+      hx-get="{% url 'jobs' %}" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+<div class="col-sm"><label class="form-label" for="q">Naslov ili kompanija</label>
+<input class="form-control" id="q" name="q" value="{{ request.GET.q }}"></div>
+<div class="col-sm"><label class="form-label" for="date">Datum pronalaska</label>
+<input class="form-control" id="date" type="date" name="date" value="{{ request.GET.date }}"></div>
+<div class="col-sm"><label class="form-label" for="audience">Kategorija</label>
+<select class="form-select" id="audience" name="audience">
+<option value="">Svi oglasi</option>
+<option value="me" {% if request.GET.audience == 'me' %}selected{% endif %}>Za tebe</option>
+<option value="ivana" {% if request.GET.audience == 'ivana' %}selected{% endif %}>Za Ivanu</option>
+</select></div>
+<div class="col-auto align-self-end"><button class="btn btn-primary">Prikaži</button></div>
+</form>
+{% include "jobs/results.html" %}
+{% endblock %}

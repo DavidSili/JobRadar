@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h2">Izvori oglasa</h1>
+<div class="table-responsive"><table class="table table-striped align-middle">
+<thead><tr><th>Kompanija</th><th>Status</th><th>Poslednja provera</th><th>Poslednji uspeh</th></tr></thead>
+<tbody>
+{% for source in sources %}
+<tr><td><a href="{{ source.career_url|default:source.company.website }}">{{ source.company.name }}</a></td>
+<td>{% if source.enabled %}{{ source.status }}{% else %}Isključeno{% endif %}
+{% if source.error %}<small class="d-block">{{ source.error }}</small>{% endif %}</td>
+<td>{{ source.checked_at|date:"d.m.Y. H:i"|default:"—" }}</td>
+<td>{{ source.last_success_at|date:"d.m.Y. H:i"|default:"—" }}</td></tr>
+{% empty %}<tr><td colspan="4">Još nema uvezenih izvora.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

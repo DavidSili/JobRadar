@@ -1,0 +1,18 @@
+$nav-background: #212529;
+
+.portal-nav {
+  background-color: $nav-background;
+
+  .portal-nav-link {
+    padding: 0.35rem 0.5rem;
+    color: #f8f9fa;
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible,
+    &[aria-current="page"] {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
+}

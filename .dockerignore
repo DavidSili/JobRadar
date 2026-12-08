@@ -1,0 +1,14 @@
+.git
+.venv
+.uv-cache
+.uv-python
+.env
+__pycache__
+.pytest_cache
+.ruff_cache
+db.sqlite3
+
+node_modules
+apps/jobs/static/jobradar
+
+.local-logs

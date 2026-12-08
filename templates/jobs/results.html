@@ -1,0 +1,14 @@
+<section id="results" aria-live="polite">
+<p class="text-secondary">{{ page.paginator.count }} oglasa</p>
+{% for job in page %}
+<article class="card mb-2"><div class="card-body">
+<h2 class="h5"><a href="{{ job.url }}">{{ job.title }}</a></h2>
+<p class="mb-2">{{ job.source.company.name }} · {{ job.first_seen|date:"d.m.Y." }}{% if job.location %} · {{ job.location }}{% endif %}</p>
+{% if job.relevant %}<span class="badge text-bg-success">Za tebe</span>{% endif %}
+{% if job.relevant_ivana %}<span class="badge text-bg-primary">Za Ivanu</span>{% endif %}
+{% if job.body %}<details class="mt-2"><summary>Opis oglasa</summary><div class="mt-2">{{ job.body|linebreaksbr }}</div></details>{% endif %}
+</div></article>
+{% empty %}<p>Nema oglasa za izabrane filtere.</p>{% endfor %}
+{% if page.has_previous %}<a class="btn btn-outline-secondary" href="{% querystring page=page.previous_page_number %}">Prethodna</a>{% endif %}
+{% if page.has_next %}<a class="btn btn-outline-secondary" href="{% querystring page=page.next_page_number %}">Sledeća</a>{% endif %}
+</section>

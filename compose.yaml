@@ -1,0 +1,65 @@
+x-app: &app
+  build: .
+  environment:
+    POSTGRES_HOST: db
+    CELERY_BROKER_URL: redis://redis:6379/0
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobradar-local}
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-jobradar-development-key}
+  volumes:
+    - "${LOCAL_SCRAPING_DIR:-../Local_scraping}:/legacy:ro"
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: jobradar
+      POSTGRES_USER: jobradar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobradar-local}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobradar"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:${JOBRADAR_PORT:-8766}:8000"
+    command: sh -c "python manage.py migrate --noinput && python manage.py import_legacy /legacy --include-discovered && python manage.py runserver 0.0.0.0:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://127.0.0.1:8000/api/sources/').raise_for_status()"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  worker:
+    <<: *app
+    init: true
+    command: xvfb-run -a sh -c "celery -A config call apps.scraping.tasks.check_sources && exec celery -A config worker --loglevel=INFO --concurrency=1"
+    depends_on:
+      web:
+        condition: service_healthy
+  scheduler:
+    <<: *app
+    command: celery -A config beat --loglevel=INFO --schedule=/beat/schedule
+    volumes:
+      - beat_data:/beat
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  beat_data:

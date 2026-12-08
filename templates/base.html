@@ -1,0 +1,22 @@
+{% load static %}
+<!doctype html>
+<html lang="sr-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}JobRadar{% endblock %}</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="{% static 'jobradar/portal.css' %}" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.8/dist/htmx.min.js" defer></script>
+</head>
+<body class="bg-body-tertiary">
+<nav class="navbar navbar-dark portal-nav">
+<div class="container justify-content-start gap-3">
+<a class="navbar-brand" href="{% url 'jobs' %}">JobRadar</a>
+<a class="portal-nav-link" href="{% url 'jobs' %}"{% if request.resolver_match.url_name == 'jobs' %} aria-current="page"{% endif %}>Oglasi</a>
+<a class="portal-nav-link" href="{% url 'sources' %}"{% if request.resolver_match.url_name == 'sources' %} aria-current="page"{% endif %}>Izvori</a>
+</div>
+</nav>
+<main class="container py-4">{% block content %}{% endblock %}</main>
+</body>
+</html>
