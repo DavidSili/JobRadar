@@ -16,8 +16,14 @@ class Job(models.Model):
     body = models.TextField(blank=True)
     body_html = models.TextField(blank=True)
     location = models.TextField(blank=True)
+    shift = models.TextField(blank=True)
+    employment_type = models.TextField(blank=True)
+    work_mode = models.TextField(blank=True)
+    flexible_hours = models.TextField(blank=True)
+    metadata_checked = models.BooleanField(default=False)
     first_seen = models.DateTimeField(db_index=True)
     is_active = models.BooleanField(default=True)
+    unwanted = models.BooleanField(default=False)
     tracking = models.CharField(
         max_length=10, choices=Tracking.choices, default=Tracking.UNTRACKED
     )

@@ -9,6 +9,7 @@ from playwright.sync_api import Error, sync_playwright
 from pydantic import ValidationError
 from soupsieve import SelectorSyntaxError
 
+from apps.jobs.attributes import explicit_schedule
 from apps.jobs.models import Job
 from apps.matching.rules import matches
 from apps.scraping.browser import discover, job_details, retry_forbidden, scan
@@ -129,11 +130,17 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser, peo
             needs_rich_body = (
                 details and details.get("body") and previous and not previous.body_html
             )
+            title_only = details and details.get("only_missing_title")
+            needs_title = item.pop("_needs_title", False)
             if details and (
-                not previous
-                or not previous.detail_complete
-                or stale_title
-                or needs_rich_body
+                needs_title
+                if title_only
+                else (
+                    not previous
+                    or not previous.detail_complete
+                    or stale_title
+                    or needs_rich_body
+                )
             ):
                 try:
                     item.update(
@@ -145,17 +152,44 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser, peo
                     run.detail_errors.append(
                         {"url": item["url"], "error": str(exc).splitlines()[0]}
                     )
-            elif previous and previous.detail_complete:
+            elif details and not title_only and previous and previous.detail_complete:
                 item["title"] = previous.title
                 if details and details.get("body") and previous.body_html:
                     item.pop("body", None)
                     item.pop("body_html", None)
+            if (
+                config["fetch_job_metadata"]
+                and not (config.get("listing") or {}).get("inline")
+                and not item.get("metadata_checked")
+                and (force or previous is None or not previous.metadata_checked)
+            ):
+                try:
+                    item.update(
+                        navigate(
+                            lambda current: job_details(
+                                current, item, details or {}, metadata_only=True
+                            )
+                        )
+                    )
+                except SCRAPE_ERRORS as exc:
+                    logger.info(
+                        "Job metadata unavailable: %s",
+                        str(exc).splitlines()[0],
+                        extra={"source_id": source_id},
+                    )
+            description = item.get("body") or (previous.body if previous else "")
+            for field, value in explicit_schedule(description).items():
+                if previous is None or not getattr(previous, field):
+                    item.setdefault(field, value)
+            if not item["title"]:
+                continue
             data = JobData.model_validate(item).model_dump(exclude_none=True)
             data["url"] = item["url"]
             title = data["title"]
             data.update(
                 is_active=True,
                 relevant=rules.recommends(title),
+                unwanted=rules.marks_unwanted(title, source.company.name),
             )
             if previous:
                 for field, value in data.items():

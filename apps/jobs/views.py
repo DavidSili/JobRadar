@@ -20,6 +20,7 @@ JOB_TABS = (
     ("active", "Aktuelni oglasi"),
     ("applied", "Aplicirano"),
     ("expired", "Istekli"),
+    ("unwanted", "Nepoželjni"),
 )
 
 
@@ -27,17 +28,19 @@ def person_match(people):
     return Exists(people.filter(relevant_jobs=OuterRef("pk")))
 
 
-def filtered_jobs(params):
+def filtered_jobs(params, *, unwanted=False):
     people = Person.objects.filter(enabled=True)
-    jobs = Job.objects.select_related("source__company").prefetch_related(
-        Prefetch("relevant_people", queryset=people)
+    jobs = (
+        Job.objects.filter(unwanted=unwanted)
+        .select_related("source__company")
+        .prefetch_related(Prefetch("relevant_people", queryset=people))
     )
     term = params.get("q", "").strip()
     if term:
         jobs = jobs.filter(title__icontains=term) | jobs.filter(
             source__company__name__icontains=term
         )
-    audiences = set(params.getlist("audience"))
+    audiences = set() if unwanted else set(params.getlist("audience"))
     audience_query = Q(relevant=True) if "me" in audiences else Q()
     people_slugs = {
         value.removeprefix("person-")
@@ -94,10 +97,10 @@ JOB_SORTS = {
 def dashboard(request):
     filters = request.GET
     today = timezone.localdate()
-    jobs = filtered_jobs(filters)
     job_tab = filters.get("tab")
     if job_tab not in dict(JOB_TABS):
         job_tab = "active"
+    jobs = filtered_jobs(filters, unwanted=job_tab == "unwanted")
 
     selected_availability = (
         set(filters.getlist("availability")) & dict(AVAILABILITY_OPTIONS).keys()
@@ -106,7 +109,7 @@ def dashboard(request):
         jobs = jobs.filter(tracking=Job.Tracking.APPLIED)
         if len(selected_availability) == 1:
             jobs = jobs.filter(is_active="active" in selected_availability)
-    else:
+    elif job_tab != "unwanted":
         jobs = jobs.filter(is_active=job_tab == "active").exclude(
             tracking=Job.Tracking.APPLIED
         )
@@ -232,6 +235,10 @@ class JobSerializer(serializers.ModelSerializer):
             "url",
             "body",
             "location",
+            "shift",
+            "employment_type",
+            "work_mode",
+            "flexible_hours",
             "first_seen",
             "relevant",
             "relevant_ivana",

@@ -325,3 +325,82 @@ def test_source_status_filter_includes_selected_statuses(client, source):
     assert set(response.context["sources"]) == {failed, disabled}
     response = client.get("/sources/", {"status": "status:error"})
     assert list(response.context["sources"]) == [failed]
+
+
+def test_unwanted_jobs_are_only_in_the_unwanted_tab(admin_client, source):
+    MatchingRules.objects.create(pk=1, personal="Python")
+    flagged = make_job(source, "Python Developer - Example Casino", relevant=True)
+    source.company.name = "ExampleBet"
+    source.company.save(update_fields=["name"])
+    company_match = make_job(source, "Analyst")
+    other = Company.objects.create(name="Other", website="https://other.example/")
+    other_source = Source.objects.create(company=other, career_url=other.website)
+    regular = make_job(other_source, "ExampleCasino Assistant")
+
+    url = reverse("admin:sources_matchingrules_change", args=[1])
+    response = admin_client.post(
+        url,
+        {
+            "personal": "Python",
+            "unwanted_terms": "example casino\nexamplebet",
+            "_save": "Save",
+        },
+    )
+    assert response.status_code == 302
+    assert list(
+        admin_client.get("/", {"audience": "unrecommended"}).context["page"]
+    ) == [regular]
+    assert not list(admin_client.get("/", {"audience": "me"}).context["page"])
+    response = admin_client.get("/", {"tab": "unwanted"})
+    assert set(response.context["page"]) == {flagged, company_match}
+    assert b"job-badge-personal" not in response.content
+    assert admin_client.get("/api/jobs/").json()["count"] == 1
+
+    assert (
+        admin_client.post(
+            url, {"personal": "Python", "unwanted_terms": "", "_save": "Save"}
+        ).status_code
+        == 302
+    )
+    assert list(admin_client.get("/", {"audience": "me"}).context["page"]) == [flagged]
+
+
+def test_job_attributes_from_listing_and_structured_detail(client, source):
+    from bs4 import BeautifulSoup
+
+    from apps.scraping.browser import job_details, selected_jobs
+
+    url = "https://example.com/jobs/engineer"
+    html = BeautifulSoup(
+        f'<article><a href="{url}">Engineer</a><p class="shift">Second shift</p></article>',
+        "html.parser",
+    )
+    listing = selected_jobs(
+        source.career_url,
+        html,
+        {"listing": {"items": "article", "title": "a", "link": "a", "shift": ".shift"}},
+    )[url]
+    page = Mock(url=url)
+    page.content.return_value = """
+      <script type="application/ld+json">
+      {"@type":"JobPosting", "title":"Engineer", "employmentType":["FULL_TIME", "CONTRACTOR"],
+      "jobLocationType":"TELECOMMUTE",
+      "jobLocation":{"address":{"addressLocality":"Subotica","addressCountry":"RS"}},
+      "description":"<p>Flexible working hours</p>"}
+      </script>
+    """
+    detail = job_details(page, listing, {}, metadata_only=True)
+    assert detail.pop("metadata_checked") is True
+    listing.pop("url")
+    listing.pop("title")
+    make_job(source, "Engineer", **listing, **detail)
+    response = client.get("/")
+    for value in (
+        "Subotica, RS",
+        "Second shift",
+        "Full-time",
+        "Contract",
+        "Remote",
+        "Flexible working hours",
+    ):
+        assert value.encode() in response.content

@@ -25,6 +25,14 @@ class MatchingRules(models.Model):
         blank=True, default="intern\ninterns\ninternship\ninternships"
     )
 
+    unwanted_terms = models.TextField(blank=True, default="")
+
+    def marks_unwanted(self, title, company_name):
+        return any(
+            contains_excluded_term(value, self.unwanted_terms)
+            for value in (title, company_name)
+        )
+
     def recommends(self, title, *, legacy_match=None):
         matched = (
             matches(title, self.personal) if legacy_match is None else legacy_match

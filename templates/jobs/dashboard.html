@@ -32,6 +32,7 @@
     </details>
   </fieldset>
 
+  {% if job_tab != 'unwanted' %}
   <fieldset class="col-sm-6 col-lg-3">
     <legend class="form-label float-none w-auto fs-6">Relevantnost</legend>
     {% for value, label in audience_options %}
@@ -41,6 +42,7 @@
     </div>
     {% endfor %}
   </fieldset>
+  {% endif %}
 
   {% if job_tab == 'applied' %}
   <fieldset class="col-sm-6 col-lg-3">
@@ -52,7 +54,7 @@
     </div>
     {% endfor %}
   </fieldset>
-  {% else %}
+  {% elif job_tab != 'unwanted' %}
   <div class="col-sm-6 col-lg-3">
     <div class="form-check">
       <input class="form-check-input" id="show-hidden" name="show_hidden" type="checkbox" value="1"{% if request.GET.show_hidden == "1" %} checked{% endif %}>

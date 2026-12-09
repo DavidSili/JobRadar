@@ -25,3 +25,9 @@ class SourceForm(forms.ModelForm):
         model = Source
         fields = "__all__"
         widgets = {"options": JSONEditorWidget}
+        help_texts = {
+            "options": (
+                "CSS selektori za podatke o poslu u listing ili detail: "
+                "location, shift, employment_type, work_mode, flexible_hours."
+            )
+        }

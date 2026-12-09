@@ -224,7 +224,9 @@ class MatchingRulesForm(forms.ModelForm):
     class Meta:
         model = MatchingRules
         fields = "__all__"
+        labels = {"unwanted_terms": "Nepoželjni oglasi"}
         help_texts = {
+            "unwanted_terms": "Jedna reč ili naziv firme po redu. Proverava se naslov oglasa i naziv kompanije.",
             "personal_exclusions": "Jedna rec ili izraz po redu. Proverava se ceo izraz u naslovu oglasa, bez razlikovanja velikih i malih slova.",
         }
 
@@ -243,14 +245,33 @@ class MatchingRulesAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-        if obj.pk == 1 and form.has_changed():
-            changed_jobs = []
-            for job in Job.objects.only("pk", "title", "relevant").iterator():
-                recommended = obj.recommends(job.title)
-                if recommended != job.relevant:
-                    job.relevant = recommended
-                    changed_jobs.append(job)
-            Job.objects.bulk_update(changed_jobs, ["relevant"])
+        if obj.pk != 1:
+            return
+        update_fields = []
+        if not change or {"personal", "personal_exclusions"}.intersection(
+            form.changed_data
+        ):
+            update_fields.append("relevant")
+        if not change or "unwanted_terms" in form.changed_data:
+            update_fields.append("unwanted")
+        if not update_fields:
+            return
+
+        changed_jobs = []
+        jobs = Job.objects.select_related("source__company")
+        for job in jobs.iterator():
+            values = {}
+            if "relevant" in update_fields:
+                values["relevant"] = obj.recommends(job.title)
+            if "unwanted" in update_fields:
+                values["unwanted"] = obj.marks_unwanted(
+                    job.title, job.source.company.name
+                )
+            if any(getattr(job, field) != value for field, value in values.items()):
+                for field, value in values.items():
+                    setattr(job, field, value)
+                changed_jobs.append(job)
+        Job.objects.bulk_update(changed_jobs, update_fields)
 
 
 admin.site.register(ScanRun)

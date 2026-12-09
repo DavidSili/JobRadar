@@ -1,14 +1,24 @@
 {% load job_description %}
 {% with people=job.relevant_people.all %}
-<article class="card mb-2 job-card{% if job.relevant %} job-card-personal{% endif %}{% if people %} job-card-extra{% endif %}">
+<article class="card mb-2 job-card{% if job.relevant and not job.unwanted %} job-card-personal{% endif %}{% if people and not job.unwanted %} job-card-extra{% endif %}">
   <div class="card-body">
     <h2 class="h5"><a href="{{ job.url }}" target="_blank" rel="noopener">{{ job.title }}</a></h2>
-    <p class="mb-2">{{ job.source.company.name }} · Pronađen {{ job.first_seen|date:"d.m.Y." }}{% if job.location %} · {{ job.location }}{% endif %}</p>
+    <p class="mb-2">{{ job.source.company.name }} · Pronađen {{ job.first_seen|date:"d.m.Y." }}</p>
     {% if job.first_seen|date:"Y-m-d" == today|date:"Y-m-d" %}<span class="badge text-bg-primary">new</span>{% endif %}
-    {% if job.relevant %}<span class="badge job-badge-personal">Za tebe</span>{% endif %}
-    {% for person in people %}<span class="badge job-badge-extra">{{ person.name }}</span>{% endfor %}
+    {% if job.relevant and not job.unwanted %}<span class="badge job-badge-personal">Za tebe</span>{% endif %}
+    {% if job.unwanted %}<span class="badge text-bg-warning">Nepoželjan</span>{% else %}
+    {% for person in people %}<span class="badge job-badge-extra">{{ person.name }}</span>{% endfor %}{% endif %}
     {% if not job.is_active %}<span class="badge text-bg-secondary">Istekao</span>{% endif %}
     {% if job.tracking != "untracked" %}<span class="badge text-bg-dark">{{ job.get_tracking_display }}</span>{% endif %}
+    {% if job.location or job.shift or job.employment_type or job.work_mode or job.flexible_hours %}
+    <ul class="list-unstyled d-flex flex-wrap gap-2 mt-2 mb-2">
+      {% if job.location %}<li><span class="badge text-bg-info text-wrap text-start">Lokacija: {{ job.location }}</span></li>{% endif %}
+      {% if job.shift %}<li><span class="badge text-bg-warning text-wrap text-start">Smena: {{ job.shift }}</span></li>{% endif %}
+      {% if job.employment_type %}<li><span class="badge text-bg-success text-wrap text-start">Zaposlenje: {{ job.employment_type }}</span></li>{% endif %}
+      {% if job.work_mode %}<li><span class="badge text-bg-primary text-wrap text-start">Način rada: {{ job.work_mode }}</span></li>{% endif %}
+      {% if job.flexible_hours %}<li><span class="badge text-bg-secondary text-wrap text-start">Fleksibilnost: {{ job.flexible_hours }}</span></li>{% endif %}
+    </ul>
+    {% endif %}
     {% if job.body %}<details class="mt-2"><summary>Opis oglasa</summary><div class="mt-2 job-description">{% if job.body_html %}{{ job.body_html|safe_job_description }}{% else %}{{ job.body|urlize|linebreaksbr }}{% endif %}</div></details>{% endif %}
     <form class="mt-3 d-flex flex-wrap gap-2" method="post" action="{% url 'job-tracking' job.pk %}{% querystring %}">
       {% csrf_token %}

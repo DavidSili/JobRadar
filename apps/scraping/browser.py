@@ -5,6 +5,7 @@ from time import monotonic
 from urllib.parse import (
     parse_qsl,
     quote,
+    unquote,
     unquote_plus,
     urlencode,
     urljoin,
@@ -15,6 +16,11 @@ from urllib.parse import (
 from bs4 import BeautifulSoup
 from playwright.sync_api import Error, TimeoutError
 
+from apps.jobs.attributes import (
+    explicit_schedule,
+    selected_attributes,
+    structured_attributes,
+)
 from apps.jobs.descriptions import description_fields
 
 CAREER = re.compile(
@@ -142,6 +148,15 @@ def postings(value):
             yield from postings(child)
 
 
+def structured_postings(html):
+    for script in html.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(script.get_text())
+        except ValueError:
+            continue
+        yield from postings(data)
+
+
 def job_links(base, html, pattern):
     jobs = {}
     for node in html.select("a[href]"):
@@ -161,20 +176,15 @@ def job_links(base, html, pattern):
             ("opšta prijava", "general application")
         ):
             jobs.setdefault(url, {"url": url, "title": title})
-    for script in html.select('script[type="application/ld+json"]'):
-        try:
-            data = json.loads(script.get_text())
-        except ValueError:
-            continue
-        for item in postings(data):
-            target = item.get("url")
-            url = web_url(base, target if isinstance(target, str) and target else base)
-            if url and isinstance(item.get("title"), str):
-                url = job_url(url)
-                job = {"url": url, "title": item["title"]}
-                if isinstance(description := item.get("description"), str):
-                    job.update(description_fields(description, url))
-                jobs[url] = job
+    for item in structured_postings(html):
+        target = item.get("url")
+        url = web_url(base, target if isinstance(target, str) and target else base)
+        if url and isinstance(item.get("title"), str):
+            url = job_url(url)
+            job = {"url": url, "title": item["title"], **structured_attributes(item)}
+            if isinstance(description := item.get("description"), str):
+                job.update(description_fields(description, url))
+            jobs[url] = job
     return jobs
 
 
@@ -199,6 +209,16 @@ def actions(page, steps):
                 raise
 
 
+def title_from_job_url(url):
+    segments = urlsplit(url).path.rstrip("/").split("/")
+    slug = segments[-1]
+    if slug == "job" and len(segments) > 2:
+        slug = segments[-2]
+    slug = re.sub(r"^\d+(?:[-_]+|$)", "", unquote(slug))
+    text = re.sub(r"[-_\s]+", " ", slug).strip()
+    return text[:1].upper() + text[1:] if re.search(r"[^\W\d_]", text) else ""
+
+
 def selected_jobs(base, html, company):
     listing = company.get("listing")
     if not listing:
@@ -212,7 +232,14 @@ def selected_jobs(base, html, company):
     for card in html.select(listing["items"]):
         title = card.select_one(listing["title"]) if listing.get("title") else card
         text = title.get_text(" ", strip=True) if title else ""
-        if not text or (excluded_title and excluded_title.search(text)):
+        detail_title_only = (company.get("detail") or {}).get("only_missing_title")
+        needs_title = detail_title_only and (
+            not text
+            or re.fullmatch(r"view job|careers page|apply(?: now)?", text, re.I)
+        )
+        if (not text and not needs_title) or (
+            excluded_title and excluded_title.search(text)
+        ):
             continue
         if listing.get("inline"):
             key = f"{web_url(base, base)}#posting={quote(card.get('id') or text, safe='')}"
@@ -224,14 +251,12 @@ def selected_jobs(base, html, company):
                 continue
             key = job_url(url)
             job = {"url": key, "title": text}
-        for field in ("body", "location"):
-            if selector := listing.get(field):
-                node = card.select_one(selector)
-                if node:
-                    if field == "body":
-                        job.update(description_fields(node.decode_contents(), base))
-                    else:
-                        job[field] = node.get_text(" ", strip=True)
+            if needs_title:
+                job["title"] = title_from_job_url(url)
+                job["_needs_title"] = True
+        if (selector := listing.get("body")) and (node := card.select_one(selector)):
+            job.update(description_fields(node.decode_contents(), base))
+        job.update(selected_attributes(card, listing))
         jobs[key] = job
     return jobs
 
@@ -353,13 +378,13 @@ def scan(page, career, company):
     return jobs, status, pages
 
 
-def job_details(page, job, settings):
+def job_details(page, job, settings, *, metadata_only=False):
     response = page.goto(job["url"], wait_until="domcontentloaded", timeout=15000)
     if response is None or not response.ok:
         raise NavigationError(response, job["url"])
     actions(page, settings.get("steps", []))
     values = {}
-    for field in ("title", "body", "location"):
+    for field in () if metadata_only else ("title", "body"):
         selector = settings.get(field)
         if selector:
             node = page.locator(selector).first
@@ -375,4 +400,14 @@ def job_details(page, job, settings):
                 if not value:
                     raise ValueError(f"Empty detail field {field}: {selector}")
                 values[field] = value
+    html = BeautifulSoup(page.content(), "html.parser")
+    entries = list(structured_postings(html))
+    if len(entries) == 1:
+        posting = entries[0]
+        if isinstance(description := posting.get("description"), str):
+            text = BeautifulSoup(description, "html.parser").get_text("\n", strip=True)
+            values.update(explicit_schedule(text))
+        values.update(structured_attributes(posting))
+    values.update(selected_attributes(html, settings))
+    values["metadata_checked"] = True
     return values

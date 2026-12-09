@@ -178,6 +178,7 @@ class Command(BaseCommand):
                 "location": item.get("location") or "",
                 "detail_complete": bool(item.get("detail_complete")),
                 "relevant": rules.recommends(title, legacy_match=item.get("relevant")),
+                "unwanted": rules.marks_unwanted(title, source.company.name),
             },
         )
         if created:
