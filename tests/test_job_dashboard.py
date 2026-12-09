@@ -258,3 +258,70 @@ def test_people_rules_reclassify_existing_jobs_through_admin(admin_client, sourc
     assert response.status_code == 302
     assert not job.relevant_people.exists()
     assert b'id="audience-person-ana"' not in admin_client.get("/").content
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Python Intern", False),
+        ("Python INTERNSHIP", False),
+        ("Python (internships)", False),
+        ("Python Internet Engineer", True),
+        ("Python International Engineer", True),
+    ],
+)
+def test_personal_recommendation_excludes_whole_words(title, expected):
+    assert MatchingRules(personal="Python").recommends(title) is expected
+
+
+def test_editing_personal_exclusions_updates_existing_recommendations(
+    admin_client, source
+):
+    MatchingRules.objects.create(pk=1, personal="Python")
+    job = make_job(source, "Python Trainee", relevant=True)
+    other = Person.objects.create(name="Another person", slug="another")
+    job.relevant_people.add(other)
+    response = admin_client.post(
+        reverse("admin:sources_matchingrules_change", args=[1]),
+        {"personal": "Python", "personal_exclusions": "trainee", "_save": "Save"},
+    )
+    assert response.status_code == 302
+    job.refresh_from_db()
+    assert not job.relevant
+    assert job.relevant_people.get() == other
+
+
+def test_unrecommended_filter_excludes_matches_for_any_enabled_person(client, source):
+    person = Person.objects.create(name="Ana", slug="ana")
+    recommended_for_me = make_job(source, "Personal", relevant=True)
+    recommended_for_ana = make_job(source, "Ana")
+    recommended_for_ana.relevant_people.add(person)
+    other = make_job(source, "Other")
+
+    response = client.get("/", {"audience": "unrecommended"})
+    assert list(response.context["page"]) == [other]
+    response = client.get("/", {"audience": ["me", "unrecommended"]})
+    assert set(response.context["page"]) == {recommended_for_me, other}
+
+
+def test_source_status_filter_includes_selected_statuses(client, source):
+    source.status = "ok"
+    source.save()
+    failed = Source.objects.create(
+        company=Company.objects.create(
+            name="Failed", website="https://failed.example/"
+        ),
+        status="error",
+    )
+    disabled = Source.objects.create(
+        company=Company.objects.create(
+            name="Disabled", website="https://disabled.example/"
+        ),
+        status="error",
+        enabled=False,
+    )
+
+    response = client.get("/sources/", {"status": ["status:error", "disabled"]})
+    assert set(response.context["sources"]) == {failed, disabled}
+    response = client.get("/sources/", {"status": "status:error"})
+    assert list(response.context["sources"]) == [failed]

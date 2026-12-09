@@ -52,6 +52,8 @@ def filtered_jobs(params):
         audience_query |= Q(relevant=True) & Q(
             person_match(people.filter(slug="ivana"))
         )
+    if "unrecommended" in audiences:
+        audience_query |= Q(relevant=False) & ~Q(person_match(people))
     jobs = jobs.filter(audience_query)
     try:
         day = date.fromisoformat(params.get("date", ""))
@@ -149,6 +151,7 @@ def dashboard(request):
                     (f"person-{person.slug}", person.name)
                     for person in Person.objects.filter(enabled=True)
                 ),
+                ("unrecommended", "Nepreporučeni"),
             ),
             "availability_options": AVAILABILITY_OPTIONS,
             "selected_audiences": filters.getlist("audience"),
@@ -175,7 +178,39 @@ def update_job_tracking(request, pk):
 
 def source_list(request):
     sources = Source.objects.select_related("company").order_by("company__name")
-    return render(request, "sources.html", {"sources": sources})
+    statuses = (
+        Source.objects.filter(enabled=True)
+        .order_by("status")
+        .values_list("status", flat=True)
+        .distinct()
+    )
+    options = [(f"status:{status}", status) for status in statuses]
+    if Source.objects.filter(enabled=False).exists():
+        options.append(("disabled", "Isključeno"))
+
+    selected = set(request.GET.getlist("status")) & {value for value, _ in options}
+    if selected:
+        predicate = Q(
+            enabled=True,
+            status__in=[
+                value.removeprefix("status:")
+                for value in selected
+                if value != "disabled"
+            ],
+        )
+        if "disabled" in selected:
+            predicate |= Q(enabled=False)
+        sources = sources.filter(predicate)
+
+    return render(
+        request,
+        "sources.html",
+        {
+            "sources": sources,
+            "status_options": options,
+            "selected_statuses": selected,
+        },
+    )
 
 
 class JobSerializer(serializers.ModelSerializer):

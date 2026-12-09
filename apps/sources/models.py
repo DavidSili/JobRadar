@@ -1,5 +1,7 @@
 from django.db import models
 
+from apps.matching.rules import contains_excluded_term, matches
+
 
 class Source(models.Model):
     company = models.OneToOneField(
@@ -19,6 +21,17 @@ class Source(models.Model):
 
 class MatchingRules(models.Model):
     personal = models.TextField(blank=True)
+    personal_exclusions = models.TextField(
+        blank=True, default="intern\ninterns\ninternship\ninternships"
+    )
+
+    def recommends(self, title, *, legacy_match=None):
+        matched = (
+            matches(title, self.personal) if legacy_match is None else legacy_match
+        )
+        return bool(
+            matched and not contains_excluded_term(title, self.personal_exclusions)
+        )
 
 
 class Person(models.Model):

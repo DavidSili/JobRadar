@@ -142,6 +142,42 @@ class CompanyAdmin(admin.ModelAdmin):
 @admin.register(Source)
 class SourceAdmin(admin.ModelAdmin):
     form = SourceForm
+    list_display = ("company_name", "source_status", "last_check", "last_success")
+    list_select_related = ("company",)
+    ordering = ("company__name",)
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                display_status=Case(
+                    When(enabled=False, then=Value("Isključeno")),
+                    default=F("status"),
+                    output_field=CharField(),
+                )
+            )
+        )
+
+    @admin.display(description="Naziv", ordering="company__name")
+    def company_name(self, source):
+        return source.company.name
+
+    @admin.display(description="Status", ordering="display_status")
+    def source_status(self, source):
+        if source.error:
+            return format_html(
+                "{}<br><small>{}</small>", source.display_status, source.error
+            )
+        return source.display_status
+
+    @admin.display(description="Poslednja provera", ordering="checked_at")
+    def last_check(self, source):
+        return source.checked_at
+
+    @admin.display(description="Poslednji uspeh", ordering="last_success_at")
+    def last_success(self, source):
+        return source.last_success_at
 
 
 class PersonForm(forms.ModelForm):
@@ -184,4 +220,37 @@ class PersonAdmin(admin.ModelAdmin):
             )
 
 
-admin.site.register([MatchingRules, ScanRun])
+class MatchingRulesForm(forms.ModelForm):
+    class Meta:
+        model = MatchingRules
+        fields = "__all__"
+        help_texts = {
+            "personal_exclusions": "Jedna rec ili izraz po redu. Proverava se ceo izraz u naslovu oglasa, bez razlikovanja velikih i malih slova.",
+        }
+
+    def clean_personal(self):
+        pattern = self.cleaned_data["personal"]
+        try:
+            re.compile(pattern, re.I)
+        except re.error as error:
+            raise forms.ValidationError(str(error)) from error
+        return pattern
+
+
+@admin.register(MatchingRules)
+class MatchingRulesAdmin(admin.ModelAdmin):
+    form = MatchingRulesForm
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if obj.pk == 1 and form.has_changed():
+            changed_jobs = []
+            for job in Job.objects.only("pk", "title", "relevant").iterator():
+                recommended = obj.recommends(job.title)
+                if recommended != job.relevant:
+                    job.relevant = recommended
+                    changed_jobs.append(job)
+            Job.objects.bulk_update(changed_jobs, ["relevant"])
+
+
+admin.site.register(ScanRun)

@@ -155,7 +155,7 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser, peo
             title = data["title"]
             data.update(
                 is_active=True,
-                relevant=matches(title, rules.personal),
+                relevant=rules.recommends(title),
             )
             if previous:
                 for field, value in data.items():

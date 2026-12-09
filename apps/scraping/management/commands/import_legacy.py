@@ -177,7 +177,7 @@ class Command(BaseCommand):
                 "body": item.get("body") or "",
                 "location": item.get("location") or "",
                 "detail_complete": bool(item.get("detail_complete")),
-                "relevant": item.get("relevant", matches(title, rules.personal)),
+                "relevant": rules.recommends(title, legacy_match=item.get("relevant")),
             },
         )
         if created:
