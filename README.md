@@ -4,10 +4,22 @@ Lokalni modularni monolit za praćenje karijernih stranica. Koristi Python 3.13,
 
 ## Pokretanje
 
-    docker compose up -d --build
+Prvo pokretanje ili izgradnja nove verzije nakon izmene koda:
+
+    docker compose up -d --build --wait
+
+Posle restarta računara, ako su Docker slike već lokalno dostupne, pokreni postojeću verziju:
+
+    docker compose up -d --no-build --pull never --wait
     docker compose ps
 
-Portal je na http://127.0.0.1:8766/. Bootstrap i HTMX se učitavaju sa CDN-a. REST API izlaže paginirane liste na /api/jobs/ i /api/sources/. Portal omogućava pretragu, filter po datumu i kategoriji i pregled statusa izvora.
+Komanda koristi postojeće slike. Izmene koda ulaze u Docker verziju pri sledećem uspešnom buildu.
+
+Ako build stane pri preuzimanju `node:24-slim` uz grešku povezivanja na `production.cloudfront.docker.com:443`, Docker Desktop u tom trenutku nema pristup CDN-u Docker Huba. U lokalnom okruženju preuzimanje je ranije prošlo preko **NordVPN Srbija**. Posle povezivanja ponovi komandu za build. Dok preuzimanje ne radi, možeš nastaviti sa postojećim lokalnim slikama.
+
+Docker portal koristi port iz `JOBRADAR_PORT` u `.env` fajlu. Na ovoj mašini je to http://127.0.0.1:8767/. Podrazumevani port bez tog podešavanja je `8766`.
+
+Bootstrap i HTMX se učitavaju sa CDN-a. REST API izlaže paginirane liste na /api/jobs/ i /api/sources/. Portal omogućava pretragu, filter po datumu i kategoriji i pregled statusa izvora.
 
 Za uređivanje kompanija, izvora i pravila u /admin/ napravi lokalnog administratora:
 

@@ -10,7 +10,7 @@ from apps.companies.models import Company
 from apps.jobs.models import Job
 from apps.matching.rules import matches
 from apps.scraping.browser import job_url
-from apps.scraping.models import ScanRun
+from apps.scraping.models import ScanRun, ScrapeBatch
 from apps.sources.models import MatchingRules, Person, Source
 
 
@@ -89,7 +89,20 @@ class Command(BaseCommand):
             when = timestamp(report.get("checked_at"))
             if not when:
                 continue
-            for summary in report.get("companies", []):
+            summaries = report.get("companies", [])
+            if summaries:
+                batch, _ = ScrapeBatch.objects.get_or_create(
+                    historical_date=timezone.localdate(when),
+                    defaults={
+                        "started_at": when,
+                        "trigger": "historical",
+                        "status": "historical",
+                    },
+                )
+                if when < batch.started_at:
+                    batch.started_at = when
+                    batch.save(update_fields=["started_at"])
+            for summary in summaries:
                 source = by_website.get(summary.get("website")) or by_name.get(
                     summary["name"]
                 )
@@ -98,6 +111,7 @@ class Command(BaseCommand):
                         source=source,
                         started_at=when,
                         defaults={
+                            "batch": batch,
                             "status": summary.get("status", "unknown"),
                             "error": summary.get("error") or "",
                             "pages": summary.get("pages") or 0,

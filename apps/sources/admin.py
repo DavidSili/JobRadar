@@ -2,13 +2,13 @@ import re
 
 from django import forms
 from django.contrib import admin
-from django.db.models import Case, CharField, F, Value, When
+from django.db.models import Case, CharField, Count, F, Q, Sum, Value, When
 from django.utils.html import format_html
 
 from apps.companies.models import Company
 from apps.jobs.models import Job
 from apps.matching.rules import matches
-from apps.scraping.models import ScanRun
+from apps.scraping.models import ScanRun, ScrapeBatch
 from apps.sources.forms import SourceForm
 from apps.sources.models import MatchingRules, Person, Source
 
@@ -272,6 +272,91 @@ class MatchingRulesAdmin(admin.ModelAdmin):
                     setattr(job, field, value)
                 changed_jobs.append(job)
         Job.objects.bulk_update(changed_jobs, update_fields)
+
+
+class ScanResultInline(admin.TabularInline):
+    model = ScanRun
+    fields = (
+        "source",
+        "started_at",
+        "status",
+        "pages",
+        "jobs_found",
+        "new_jobs",
+        "error",
+        "detail_errors",
+    )
+    readonly_fields = fields
+    ordering = ("source__company__name", "started_at")
+    extra = 0
+    can_delete = False
+    show_change_link = True
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("source__company")
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ScrapeBatch)
+class ScrapeBatchAdmin(admin.ModelAdmin):
+    list_display = (
+        "started_at",
+        "finished_at",
+        "trigger",
+        "status",
+        "checked",
+        "skipped",
+        "issues",
+        "new_jobs",
+    )
+    list_filter = ("trigger", "status")
+    readonly_fields = (
+        "started_at",
+        "finished_at",
+        "trigger",
+        "status",
+        "historical_date",
+        "error",
+    )
+    inlines = (ScanResultInline,)
+
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                checked_count=Count("runs", filter=~Q(runs__status="skipped")),
+                skipped_count=Count("runs", filter=Q(runs__status="skipped")),
+                issue_count=Count(
+                    "runs", filter=~Q(runs__status__in=("ok", "empty", "skipped"))
+                ),
+                new_count=Sum("runs__new_jobs", default=0),
+            )
+        )
+
+    @admin.display(description="Provereno", ordering="checked_count")
+    def checked(self, batch):
+        return batch.checked_count
+
+    @admin.display(description="Preskočeno", ordering="skipped_count")
+    def skipped(self, batch):
+        return batch.skipped_count
+
+    @admin.display(description="Sa greškom ili bez potvrde", ordering="issue_count")
+    def issues(self, batch):
+        return batch.issue_count
+
+    @admin.display(description="Novi oglasi", ordering="new_count")
+    def new_jobs(self, batch):
+        return batch.new_count
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 admin.site.register(ScanRun)

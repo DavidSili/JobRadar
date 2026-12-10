@@ -14,7 +14,7 @@ from apps.jobs.models import Job
 from apps.matching.rules import matches
 from apps.scraping.browser import discover, job_details, retry_forbidden, scan
 from apps.scraping.contracts import JobData, SourceOptions
-from apps.scraping.models import ScanRun
+from apps.scraping.models import ScanRun, ScrapeBatch
 from apps.sources.models import MatchingRules, Person, Source
 
 logger = logging.getLogger("jobradar")
@@ -29,7 +29,22 @@ SCRAPE_ERRORS = (
 )
 
 
-def check_sources(*, force=False, company=None):
+def check_sources(*, force=False, company=None, trigger=ScrapeBatch.Trigger.MANUAL):
+    batch = ScrapeBatch.objects.create(started_at=timezone.now(), trigger=trigger)
+    try:
+        run_sources(batch, force=force, company=company)
+    except Exception as error:
+        batch.status = "failed"
+        batch.error = str(error)
+        raise
+    else:
+        batch.status = "completed"
+    finally:
+        batch.finished_at = timezone.now()
+        batch.save(update_fields=["status", "error", "finished_at"])
+
+
+def run_sources(batch, *, force, company):
     sources = Source.objects.filter(enabled=True).order_by("pk")
     if company:
         sources = sources.filter(company__name__iexact=company)
@@ -62,14 +77,23 @@ def check_sources(*, force=False, company=None):
 
             for source_id in ids:
                 check_source(
-                    source_id, rules, headless, get_headed, force, run_browser, people
+                    source_id,
+                    rules,
+                    headless,
+                    get_headed,
+                    force,
+                    run_browser,
+                    people,
+                    batch=batch,
                 )
         finally:
             run_browser(browser_stack.close)
 
 
 @transaction.atomic
-def check_source(source_id, rules, headless, get_headed, force, run_browser, people=()):
+def check_source(
+    source_id, rules, headless, get_headed, force, run_browser, people=(), *, batch=None
+):
     source = (
         Source.objects.select_for_update().select_related("company").get(pk=source_id)
     )
@@ -79,8 +103,12 @@ def check_source(source_id, rules, headless, get_headed, force, run_browser, peo
         and source.checked_at
         and timezone.localdate(source.checked_at) == timezone.localdate(now)
     ):
+        if batch is not None:
+            ScanRun.objects.create(
+                batch=batch, source=source, started_at=now, status="skipped"
+            )
         return
-    run = ScanRun(source=source, started_at=now, status="error")
+    run = ScanRun(batch=batch, source=source, started_at=now, status="error")
     page = visible_page = None
     try:
         config = SourceOptions.model_validate(source.options).model_dump(

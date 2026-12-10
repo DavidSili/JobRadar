@@ -47,7 +47,14 @@ services:
   worker:
     <<: *app
     init: true
-    command: xvfb-run -a sh -c "celery -A config call apps.scraping.tasks.check_sources && exec celery -A config worker --loglevel=INFO --concurrency=1"
+    command:
+      - xvfb-run
+      - -a
+      - sh
+      - -c
+      - |
+        celery -A config call apps.scraping.tasks.check_sources --kwargs='{"trigger":"startup"}' &&
+        exec celery -A config worker --loglevel=INFO --concurrency=1
     depends_on:
       web:
         condition: service_healthy
